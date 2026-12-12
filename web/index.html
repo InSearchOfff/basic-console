@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BASIC Console</title>
+  <style>/* CSS */</style>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>BASIC Console</h1>
+      <p>Откройте листинг .bas или запустите учебный пример.</p>
+    </header>
+    <div class="workspace">
+      <section class="listing" aria-labelledby="listing-title">
+        <div class="panel-top">
+          <h2 id="listing-title">Листинг</h2>
+          <div class="actions">
+            <label class="file">
+              Открыть .bas
+              <input id="file" type="file" accept=".bas,.txt,text/plain">
+            </label>
+            <button type="button" id="sample">Пример</button>
+          </div>
+        </div>
+        <textarea id="source" aria-labelledby="listing-title" spellcheck="false"
+          autocomplete="off" autocapitalize="off" maxlength="128000"></textarea>
+        <div class="panel-bottom">
+          <span id="filename"></span>
+          <button id="run" type="button" class="primary">Запустить</button>
+        </div>
+      </section>
+      <section class="console" aria-labelledby="console-title">
+        <div class="panel-top">
+          <h2 id="console-title">Терминал</h2>
+          <span id="status" role="status">Готов к запуску</span>
+        </div>
+        <pre id="output" role="log" tabindex="0" aria-label="Вывод программы"></pre>
+        <form id="terminal-form" class="panel-bottom">
+          <input id="response" type="text" aria-label="Ответ программе" placeholder="Ответ программе"
+            autocomplete="off" spellcheck="false" maxlength="2048" disabled>
+          <button id="send" type="submit" disabled>Ввод</button>
+        </form>
+      </section>
+    </div>
+  </main>
+  <script type="module">/* JS */</script>
+</body>
+</html>

@@ -15,7 +15,11 @@ function string(value) {
 }
 
 function binary(operator, left, right) {
-  if (operator === "+" && typeof left === "string") return left + string(right);
+  if (operator === "+" && typeof left === "string") {
+    const value = left + string(right);
+    if (value.length > 128_000) throw new Error("слишком длинная строка");
+    return value;
+  }
   if (typeof left !== typeof right) throw new Error("типы операндов различаются");
   switch (operator) {
     case "=": return -Number(left === right);
@@ -35,8 +39,8 @@ function binary(operator, left, right) {
       if (right === 0) throw new Error("деление на ноль");
       return left / right;
     case "^": return left ** right;
-    case "AND": return left & right;
-    case "OR": return left | right;
+    case "AND": return right === 0 ? 0 : left;
+    case "OR": return left || right;
     default: throw new Error(`неизвестный оператор ${operator}`);
   }
 }
@@ -71,16 +75,16 @@ function parseInput(line) {
     const match = quoted ? rest.match(/^\s*"([^"]*)"\s*(,|$)/) : rest.match(/^([^,]*)(,|$)/);
     if (!match) throw new Error("кавычки в ответе");
     const text = quoted ? match[1] : match[1].trim();
-    fields.push({ text, quoted });
+    fields.push(text);
     if (!match[2]) return fields;
     rest = rest.slice(match[0].length);
   }
 }
 
 function inputValue(field, name) {
-  if (isStringName(name)) return field.text;
-  if (field.quoted || !numberInput.test(field.text)) throw new Error("ожидается число");
-  return number(Number(field.text));
+  if (isStringName(name)) return field;
+  if (!numberInput.test(field)) throw new Error("ожидается число");
+  return number(Number(field));
 }
 
 export async function execute(source, io, { limit = 100_000, signal, yieldControl } = {}) {
@@ -144,29 +148,30 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
   }
 
   async function input(statement) {
-    let values = [];
-    write(statement.prompt + "? ");
+    let remaining = statement.refs;
+    let prompt = statement.prompt + "? ";
     while (true) {
+      write(prompt);
       const line = await io.read();
       signal?.throwIfAborted();
       if (line === undefined) throw new Error("конец входных данных");
-      column = 0;
+      let fields;
+      let values;
       try {
-        const fields = parseInput(line);
-        const remaining = statement.refs.slice(values.length);
-        const nextValues = fields.slice(0, remaining.length)
+        fields = parseInput(line);
+        values = fields.slice(0, remaining.length)
           .map((field, index) => inputValue(field, remaining[index].name));
-        values.push(...nextValues);
-        if (fields.length > remaining.length) write("?Extra input ignored\n");
       } catch {
-        values = [];
-        write("?Redo from start\n" + statement.prompt + "? ");
+        write("!NUMBER EXPECTED - RETRY INPUT LINE\n");
+        prompt = "? ";
         continue;
       }
-      if (values.length === statement.refs.length) break;
-      write("?? ");
+      values.forEach((value, index) => assign(remaining[index], value));
+      if (fields.length > remaining.length) write("!EXTRA INPUT IGNORED\n");
+      if (values.length === remaining.length) return;
+      remaining = remaining.slice(values.length);
+      prompt = "?? ";
     }
-    statement.refs.forEach((ref, index) => assign(ref, values[index]));
   }
 
   function print(statement) {
@@ -177,7 +182,7 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
       } else if (part.kind === "call" && part.name === "TAB") {
         if (part.indices.length !== 1) throw new Error("TAB требует один аргумент");
         const target = Math.floor(number(evaluate(part.indices[0])));
-        if (target > 1024) throw new Error("позиция TAB слишком велика");
+        if (target < 0 || target > 1024) throw new Error("неверная позиция TAB");
         write(" ".repeat(Math.max(0, target - column)));
       } else {
         const value = evaluate(part);
