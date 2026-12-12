@@ -4,7 +4,7 @@ RUN_LISTING = $(if $(BASIC),$(BASIC),examples/signal.bas)
 COMPARE_LISTING = $(if $(BASIC),$(BASIC),.local/jumpingballs.bas)
 PORT ?= 8080
 
-.PHONY: all build run web test compare
+.PHONY: all build run web test verify compare
 
 all: build
 
@@ -20,5 +20,8 @@ web: build
 test: build
 	$(NODE) --test tests/runtime.test.mjs tests/cli.test.mjs
 
+verify: build
+	$(NODE) tests/compare.mjs "$(COMPARE_LISTING)"
+
 compare: build
-	$(NODE) tests/compare.mjs "$(VINTBAS)" "$(COMPARE_LISTING)"
+	$(NODE) tests/compare.mjs "$(COMPARE_LISTING)" "$(VINTBAS)"
