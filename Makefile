@@ -1,6 +1,7 @@
 NODE ?= node
 VINTBAS ?= vintbas
-BASIC ?= .local/jumpingballs.bas
+RUN_LISTING = $(if $(BASIC),$(BASIC),examples/signal.bas)
+COMPARE_LISTING = $(if $(BASIC),$(BASIC),.local/jumpingballs.bas)
 PORT ?= 8080
 
 .PHONY: all build run web test compare
@@ -11,7 +12,7 @@ build:
 	$(NODE) scripts/build.mjs
 
 run: build
-	$(NODE) build/basic.mjs "$(BASIC)"
+	$(NODE) build/basic.mjs "$(RUN_LISTING)"
 
 web: build
 	$(NODE) scripts/serve.mjs "$(PORT)"
@@ -20,4 +21,4 @@ test: build
 	$(NODE) --test tests/runtime.test.mjs tests/cli.test.mjs
 
 compare: build
-	$(NODE) tests/compare.mjs "$(VINTBAS)" "$(BASIC)"
+	$(NODE) tests/compare.mjs "$(VINTBAS)" "$(COMPARE_LISTING)"

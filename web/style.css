@@ -26,7 +26,7 @@ h1 {
   margin: 0;
   font-size: clamp(2.5rem, 6vw, 4.5rem);
   line-height: 1.04;
-  letter-spacing: -.075em;
+  letter-spacing: -.055em;
 }
 
 .masthead p { margin: .55rem 0 0; color: var(--muted); }
@@ -55,7 +55,8 @@ section { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width
 .panel-bottom { border-top: 1px solid var(--rule); }
 .console .panel-top, .console .panel-bottom { border-color: #657393; }
 h2 { margin: 0; font-size: 1rem; }
-.actions { display: flex; gap: .45rem; }
+.actions, .terminal-controls { display: flex; align-items: center; gap: .45rem; }
+.terminal-controls { justify-content: flex-end; flex-wrap: wrap; }
 button, .file {
   font: inherit;
   font-size: .86rem;
@@ -119,6 +120,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   main { width: calc(100% - 1.5rem); padding: 1.35rem 0 2rem; }
   .workspace { grid-template-columns: 1fr; }
   .console { grid-row: 1; }
+  .console .panel-top { align-items: flex-start; }
+  .console h2 { padding-block: .45rem; }
   .masthead { padding: .85rem 0 1.1rem; }
   textarea, pre { height: 18rem; }
   .panel-top, .panel-bottom { padding-inline: .7rem; }

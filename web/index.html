@@ -28,13 +28,15 @@
           autocomplete="off" autocapitalize="off" maxlength="128000"></textarea>
         <div class="panel-bottom">
           <span id="filename"></span>
-          <button id="run" type="button" class="primary">Запустить</button>
         </div>
       </section>
       <section class="console" aria-labelledby="console-title">
         <div class="panel-top">
           <h2 id="console-title">Терминал</h2>
-          <span id="status" role="status">Готов к запуску</span>
+          <div class="terminal-controls">
+            <span id="status" role="status">Готов к запуску</span>
+            <button id="run" type="button" class="primary">Запустить</button>
+          </div>
         </div>
         <pre id="output" role="log" tabindex="0" aria-label="Вывод программы"></pre>
         <form id="terminal-form" class="panel-bottom">
