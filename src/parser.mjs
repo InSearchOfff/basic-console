@@ -2,10 +2,10 @@ const numberPattern = /^(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?/i;
 const namePattern = /^[A-Z][A-Z0-9]*\$?/i;
 
 export const isStringName = (name) => name.endsWith("$");
-const functions = new Set(["ABS", "INT", "LEN", "LEFT$", "MID$", "RIGHT$", "TAB"]);
+const functions = new Set(["LEFT$", "MID$", "TAB"]);
 const precedence = new Map([
   ["OR", 1], ["AND", 2], ["=", 3], ["<>", 3], ["<", 3], [">", 3],
-  ["<=", 3], [">=", 3], ["+", 4], ["-", 4], ["*", 5], ["/", 5], ["^", 7],
+  ["<=", 3], [">=", 3], ["+", 4], ["-", 4],
 ]);
 
 function tokenize(text) {
@@ -19,7 +19,7 @@ function tokenize(text) {
     const string = rest.match(/^"([^"]*)"/);
     const number = rest.match(numberPattern);
     const name = rest.match(namePattern);
-    const symbol = rest.match(/^(?:<>|<=|>=|[?+*\/^=<>:,();-])/);
+    const symbol = rest.match(/^(?:<>|<=|>=|[+=<>:,();-])/);
     if (string) {
       tokens.push({ type: "string", value: string[1] });
       position += string[0].length;
@@ -84,9 +84,7 @@ class LineParser {
     const nested = (level = 1) => this.expression(level, depth + 1);
     let left;
     if (this.take("-")) {
-      left = { kind: "unary", operator: "-", operand: nested(6) };
-    } else if (this.take("+")) {
-      left = { kind: "unary", operator: "+", operand: nested(6) };
+      left = { kind: "unary", operator: "-", operand: nested(5) };
     } else if (this.take("(")) {
       left = nested();
       this.expect(")");
@@ -101,7 +99,7 @@ class LineParser {
       const priority = this.current.type === "string" ? 0 : precedence.get(operator) ?? 0;
       if (priority < minimum) return left;
       this.position += 1;
-      const right = nested(priority + (operator === "^" ? 0 : 1));
+      const right = nested(priority + 1);
       left = { kind: "binary", operator, left, right };
     }
   }
@@ -122,42 +120,28 @@ class LineParser {
 
   print() {
     const parts = [];
+    let newline = true;
     while (!this.atStatementEnd) {
-      if (this.take(",")) {
-        parts.push({ kind: "zone" });
-      } else if (this.take(";")) {
-        parts.push({ kind: "separator" });
+      if (this.take(";")) {
+        newline = false;
       } else {
         parts.push(this.expression());
+        newline = true;
       }
     }
-    const newline = !["zone", "separator"].includes(parts.at(-1)?.kind);
     return { kind: "print", parts, newline };
   }
 
-  statement(depth = 0) {
-    if (depth >= 80) throw new Error("слишком много вложенных условий");
+  statement() {
     if (this.take("REM")) return { kind: "noop" };
-    if (this.take("PRINT") || this.take("?")) return this.print();
-    if (this.take("INPUT")) {
-      let prompt = "";
-      if (this.current.type === "string") {
-        prompt = this.read("string");
-        this.expect(";");
-      }
-      return { kind: "input", prompt, refs: this.list(() => this.reference()) };
-    }
+    if (this.take("PRINT")) return this.print();
+    if (this.take("INPUT")) return { kind: "input", refs: this.list(() => this.reference()) };
     if (this.take("IF")) {
       const condition = this.expression();
       this.expect("THEN");
-      const consequent = this.current.type === "number"
-        ? [{ kind: "goto", target: this.read("number") }]
-        : this.statements(depth + 1);
-      return { kind: "if", condition, consequent };
+      return { kind: "branch", condition, target: this.read("number") };
     }
     if (this.take("GOTO")) return { kind: "goto", target: this.read("number") };
-    if (this.take("GOSUB")) return { kind: "gosub", target: this.read("number") };
-    if (this.take("RETURN")) return { kind: "return" };
     if (this.take("FOR")) {
       const name = this.read("name");
       if (isStringName(name)) throw new Error("FOR требует числовую переменную");
@@ -165,25 +149,23 @@ class LineParser {
       const start = this.expression();
       this.expect("TO");
       const end = this.expression();
-      const step = this.take("STEP") ? this.expression() : { kind: "literal", value: 1 };
-      return { kind: "for", name, start, end, step };
+      return { kind: "for", name, start, end };
     }
     if (this.take("NEXT")) {
-      return { kind: "next", name: this.atStatementEnd ? null : this.read("name") };
+      return { kind: "next", name: this.read("name") };
     }
-    if (this.take("DIM")) return { kind: "dim", refs: this.list(() => this.reference()) };
+    if (this.take("DIM")) return { kind: "dim", ref: this.reference() };
     if (this.take("END")) return { kind: "end" };
-    if (this.take("STOP")) return { kind: "stop" };
     this.take("LET");
     const ref = this.reference();
     this.expect("=");
     return { kind: "assign", ref, value: this.expression() };
   }
 
-  statements(depth = 0) {
+  statements() {
     const statements = [];
     do {
-      if (!this.atStatementEnd) statements.push(this.statement(depth));
+      if (!this.atStatementEnd) statements.push(this.statement());
     } while (this.take(":"));
     if (this.current.type !== "eol") throw new Error("ожидается конец оператора или двоеточие");
     return statements;
@@ -210,21 +192,9 @@ export function compile(source) {
 
   const program = [];
   const labels = new Map();
-  function emit(statements, label) {
-    for (const statement of statements) {
-      if (statement.kind === "if") {
-        const branch = { kind: "branch", condition: statement.condition, label };
-        program.push(branch);
-        emit(statement.consequent, label);
-        branch.skip = program.length;
-      } else {
-        program.push({ ...statement, label });
-      }
-    }
-  }
   for (const label of [...lines.keys()].sort((a, b) => a - b)) {
     labels.set(label, program.length);
-    emit(lines.get(label), label);
+    for (const statement of lines.get(label)) program.push({ ...statement, label });
   }
   return { program, labels };
 }

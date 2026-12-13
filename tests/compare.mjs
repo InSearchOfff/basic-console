@@ -1,52 +1,54 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import assert from "node:assert/strict";
-import { dialogs, listingHash } from "./dialogs.mjs";
+import { dialogs } from "./dialogs.mjs";
 
-const [listing, reference] = process.argv.slice(2);
+const [listing, vintage] = process.argv.slice(2);
 const cli = fileURLToPath(new URL("../build/basic.mjs", import.meta.url));
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const logs = new URL("../build/logs/", import.meta.url);
 
-function transcript(command, args, input) {
-  const run = spawnSync(command, args, { input, timeout: 10_000, maxBuffer: 1024 * 1024 });
-  if (run.error) throw run.error;
-  assert.equal(run.status, 0, run.stderr.toString() || `Код завершения ${run.status}`);
-  assert.equal(run.stderr.length, 0, run.stderr.toString());
-  // Windows и Unix могут использовать разные переводы строк.
-  return Buffer.from(run.stdout.toString("utf8").replace(/\r\n/g, "\n"));
+function run(command, args, stdin) {
+  const result = spawnSync(command, args, { input: stdin, timeout: 10_000 });
+  if (result.error) throw result.error;
+  if (result.status !== 0 || result.stderr.length) {
+    throw new Error(`${command}: ${result.stderr.toString().trim() || result.status}`);
+  }
+  return result.stdout;
+}
+
+function normalize(log) {
+  // Разные ОС могут записать один и тот же перевод строки как CRLF или LF.
+  return Buffer.from(log.toString("utf8").replace(/\r\n/g, "\n"));
 }
 
 try {
-  assert.ok(listing, "Укажите путь к архивному листингу Jumping Balls");
-  // Хеш привязан к тексту архивного листинга, а не к окончаниям строк файла.
-  const source = (await readFile(listing, "utf8")).replace(/\r\n/g, "\n");
-  assert.equal(sha256(source), listingHash, "Отличается версия листинга Jumping Balls");
-  console.log(`Листинг SHA-256 ${listingHash}`);
+  const source = normalize(readFileSync(listing));
+  const hash = createHash("sha256").update(source).digest("hex");
+  if (hash !== "8a3e4898dc6665afd0e0dc90d2f0c73558d95a2647b34bbd39c4f79b190994f9") {
+    throw new Error("Для теста нужен листинг Jumping Balls из архива Roug");
+  }
 
-  for (const { id, description, input, expectedHash } of dialogs) {
+  mkdirSync(logs, { recursive: true });
+  for (const { id, description, input } of dialogs) {
     const stdin = input.join("\n") + "\n";
-    const actual = transcript(process.execPath, [cli, listing], stdin);
+    const original = run(vintage, [listing], stdin);
+    const port = run(process.execPath, [cli, listing], stdin);
 
-    if (reference) {
-      const expected = transcript(reference, [listing], stdin);
-      if (!expected.equals(actual)) {
-        const commonLength = Math.min(actual.length, expected.length);
-        let offset = 0;
-        while (offset < commonLength && actual[offset] === expected[offset]) offset += 1;
-        const line = expected.subarray(0, offset).toString().split("\n").length;
-        throw new Error(`${id}: расхождение в строке ${line}, смещение ${offset} байт\n`
-          + `Vintage BASIC: ${JSON.stringify(expected.subarray(offset, offset + 64).toString())}\n`
-          + `BASIC Console: ${JSON.stringify(actual.subarray(offset, offset + 64).toString())}`);
-      }
+    writeFileSync(new URL(id + ".vintage.log", logs), original);
+    writeFileSync(new URL(id + ".port.log", logs), port);
+
+    const expected = normalize(original);
+    const actual = normalize(port);
+    if (!expected.equals(actual)) {
+      let offset = 0;
+      const sharedLength = Math.min(expected.length, actual.length);
+      while (offset < sharedLength && expected[offset] === actual[offset]) offset += 1;
+      throw new Error(`${id}: отличие с байта ${offset + 1}, см. build/logs/${id}.*.log`);
     }
-
-    const hash = sha256(actual);
-    assert.equal(hash, expectedHash, `${id}: вывод отличается от эталона Vintage BASIC 1.0.3`);
-    console.log(`OK ${id}: ${description} (${actual.length} байт, SHA-256 ${hash})`);
+    console.log(`OK ${id}: ${description} (${actual.length} байт)`);
   }
 } catch (error) {
-  console.error(`Сравнение остановлено: ${error.message}`);
+  console.error(error.message);
   process.exitCode = 1;
 }

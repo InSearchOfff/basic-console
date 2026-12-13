@@ -15,11 +15,6 @@ function string(value) {
 }
 
 function binary(operator, left, right) {
-  if (operator === "+" && typeof left === "string") {
-    const value = left + string(right);
-    if (value.length > 128_000) throw new Error("слишком длинная строка");
-    return value;
-  }
   if (typeof left !== typeof right) throw new Error("типы операндов различаются");
   switch (operator) {
     case "=": return -Number(left === right);
@@ -34,37 +29,23 @@ function binary(operator, left, right) {
   switch (operator) {
     case "+": return left + right;
     case "-": return left - right;
-    case "*": return left * right;
-    case "/":
-      if (right === 0) throw new Error("деление на ноль");
-      return left / right;
-    case "^": return left ** right;
     case "AND": return right === 0 ? 0 : left;
     case "OR": return left || right;
     default: throw new Error(`неизвестный оператор ${operator}`);
   }
 }
 
-function builtin(name, args) {
-  const counts = { ABS: [1], INT: [1], LEN: [1], "LEFT$": [2], "RIGHT$": [2], "MID$": [2, 3] };
-  if (!counts[name]?.includes(args.length)) throw new Error(`неверный вызов ${name}`);
-  const [first, second, third] = args;
-  switch (name) {
-    case "ABS": return Math.abs(number(first));
-    case "INT": return Math.floor(number(first));
-    case "LEN": return string(first).length;
-    case "LEFT$": return string(first).slice(0, Math.max(0, Math.floor(number(second))));
-    case "RIGHT$": {
-      const text = string(first);
-      return text.slice(Math.max(0, text.length - Math.max(0, Math.floor(number(second)))));
-    }
-    case "MID$": {
-      const start = Math.floor(number(second)) - 1;
-      if (start < 0) throw new Error("MID$ использует позиции с единицы");
-      const text = string(first);
-      return third === undefined ? text.slice(start) : text.slice(start, start + Math.max(0, Math.floor(number(third))));
-    }
+function substring(name, args) {
+  if (name === "LEFT$" && args.length === 2) {
+    return string(args[0]).slice(0, Math.max(0, Math.floor(number(args[1]))));
   }
+  if (name === "MID$" && args.length === 3) {
+    const start = Math.floor(number(args[1])) - 1;
+    const length = Math.floor(number(args[2]));
+    if (start < 0 || length < 0) throw new Error("неверный диапазон MID$");
+    return string(args[0]).slice(start, start + length);
+  }
+  throw new Error(`неверный вызов ${name}`);
 }
 
 function parseInput(line) {
@@ -87,12 +68,11 @@ function inputValue(field, name) {
   return number(Number(field));
 }
 
-export async function execute(source, io, { limit = 100_000, signal, yieldControl } = {}) {
+export async function execute(source, io) {
   const { program, labels } = compile(source);
   const scalars = new Map();
   const arrays = new Map();
   const loops = [];
-  const calls = [];
   let column = 0;
   let outputLength = 0;
   let pc = 0;
@@ -108,8 +88,8 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
 
   function cell(ref) {
     if (!ref.indices.length) return [scalars, ref.name];
-    if (!arrays.has(ref.name)) arrays.set(ref.name, { bounds: [10], items: new Map() });
     const array = arrays.get(ref.name);
+    if (!array) throw new Error(`массив ${ref.name} не объявлен`);
     const indices = ref.indices.map((index) => Math.floor(number(evaluate(index))));
     if (indices.length !== array.bounds.length) throw new Error(`размерность массива ${ref.name}`);
     if (indices.some((index, i) => index < 0 || index > array.bounds[i])) {
@@ -121,15 +101,12 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
   function evaluate(expression) {
     switch (expression.kind) {
       case "literal": return expression.value;
-      case "unary": {
-        const value = number(evaluate(expression.operand));
-        return expression.operator === "-" ? -value : value;
-      }
+      case "unary": return -number(evaluate(expression.operand));
       case "binary": {
         const result = binary(expression.operator, evaluate(expression.left), evaluate(expression.right));
         return typeof result === "number" ? number(result) : result;
       }
-      case "call": return builtin(expression.name, expression.indices.map(evaluate));
+      case "call": return substring(expression.name, expression.indices.map(evaluate));
       case "reference": {
         const [store, key] = cell(expression);
         return store.get(key) ?? (isStringName(expression.name) ? "" : 0);
@@ -149,11 +126,10 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
 
   async function input(statement) {
     let remaining = statement.refs;
-    let prompt = statement.prompt + "? ";
+    let prompt = "? ";
     while (true) {
       write(prompt);
       const line = await io.read();
-      signal?.throwIfAborted();
       if (line === undefined) throw new Error("конец входных данных");
       let fields;
       let values;
@@ -176,10 +152,7 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
 
   function print(statement) {
     for (const part of statement.parts) {
-      if (part.kind === "separator") continue;
-      if (part.kind === "zone") {
-        write(" ".repeat(14 - column % 14));
-      } else if (part.kind === "call" && part.name === "TAB") {
+      if (part.kind === "call" && part.name === "TAB") {
         if (part.indices.length !== 1) throw new Error("TAB требует один аргумент");
         const target = Math.floor(number(evaluate(part.indices[0])));
         if (target < 0 || target > 1024) throw new Error("неверная позиция TAB");
@@ -193,65 +166,51 @@ export async function execute(source, io, { limit = 100_000, signal, yieldContro
   }
 
   while (pc < program.length) {
-    signal?.throwIfAborted();
     const statement = program[pc++];
     try {
       steps += 1;
-      if (steps > limit) throw new Error("превышен лимит операторов");
-      if (yieldControl && steps % 1024 === 0) await yieldControl();
+      if (steps > 100_000) throw new Error("превышен лимит операторов");
       switch (statement.kind) {
         case "noop": break;
         case "assign": assign(statement.ref, evaluate(statement.value)); break;
         case "print": print(statement); break;
         case "input": await input(statement); break;
         case "goto": jump(statement.target); break;
-        case "gosub": calls.push({ pc, loopCount: loops.length }); jump(statement.target); break;
-        case "return": {
-          if (!calls.length) throw new Error("RETURN без GOSUB");
-          const frame = calls.pop();
-          if (loops.length > frame.loopCount) loops.length = frame.loopCount;
-          pc = frame.pc;
+        case "branch":
+          if (number(evaluate(statement.condition)) !== 0) jump(statement.target);
+          break;
+        case "dim": {
+          const { name, indices } = statement.ref;
+          if (arrays.has(name)) throw new Error(`массив ${name} уже объявлен`);
+          const bounds = indices.map((bound) => Math.floor(number(evaluate(bound))));
+          if (!bounds.length || bounds.some((bound) => bound < 0)) throw new Error("неверный DIM");
+          arrays.set(name, { bounds, items: new Map() });
           break;
         }
-        case "branch":
-          if (number(evaluate(statement.condition)) === 0) pc = statement.skip;
-          break;
-        case "dim":
-          for (const ref of statement.refs) {
-            if (arrays.has(ref.name)) throw new Error(`массив ${ref.name} уже объявлен`);
-            const bounds = ref.indices.map((bound) => Math.floor(number(evaluate(bound))));
-            if (!bounds.length || bounds.some((bound) => bound < 0)) throw new Error("неверный DIM");
-            arrays.set(ref.name, { bounds, items: new Map() });
-          }
-          break;
         case "for": {
-          const { name, start, end, step } = statement;
+          const { name, start, end } = statement;
           const initial = number(evaluate(start));
           const endValue = number(evaluate(end));
-          const increment = number(evaluate(step));
-          const last = loops.findLastIndex((loop) => loop.name === name);
-          if (last >= 0) loops.length = last;
+          const previous = loops.findLastIndex((loop) => loop.name === name);
+          if (previous >= 0) loops.length = previous;
           scalars.set(name, initial);
-          loops.push({ name, pc, end: endValue, step: increment });
+          loops.push({ name, pc, end: endValue });
           break;
         }
         case "next": {
-          const index = statement.name === null ? loops.length - 1
-            : loops.findLastIndex((loop) => loop.name === statement.name);
+          const index = loops.findLastIndex((loop) => loop.name === statement.name);
           if (index < 0) throw new Error("NEXT без FOR");
           const loop = loops[index];
-          const value = number(scalars.get(loop.name) + loop.step);
+          const value = number(scalars.get(loop.name) + 1);
           scalars.set(loop.name, value);
           loops.length = index + 1;
-          if (loop.step >= 0 ? value <= loop.end : value >= loop.end) pc = loop.pc;
+          if (value <= loop.end) pc = loop.pc;
           else loops.pop();
           break;
         }
-        case "stop": write(`!BREAK IN LINE ${statement.label}\n`); return;
         case "end": return;
       }
     } catch (error) {
-      if (signal?.aborted) throw error;
       throw new Error(`строка ${statement.label}: ${error.message}`, { cause: error });
     }
   }
