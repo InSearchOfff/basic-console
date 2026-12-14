@@ -6,35 +6,34 @@
 
 ## Запуск в терминале
 
-Для сборки нужны компилятор C17, CMake 3.18+ и Python 3. Python используется при сборке, чтобы преобразовать правила в байткод. После сборки игра запускается как обычный исполняемый файл.
+Для сборки нужны компилятор C17 (`cc`, GCC или Clang), GNU Make и Python 3. Python используется при сборке, чтобы преобразовать правила в байткод. После сборки игра запускается как обычный исполняемый файл.
 
-В Unix выполните команды из папки проекта.
+Выполните в терминале macOS или Linux.
 
 ```sh
-cmake -S . -B build/native
-cmake --build build/native
+git clone https://github.com/InSearchOfff/basic-console.git
+cd basic-console
+make
 ./build/native/polar-signal
 ```
 
-Команда `make run` выполняет эти три шага. Управление в терминале — `W`, `A`, `S`, `D` с подтверждением Enter. Выход — `Q`.
+Команда `make run` собирает и сразу запускает игру. Управление в терминале — `W`, `A`, `S`, `D` с подтверждением Enter. Выход — `Q`.
 
 Для короткого показа введите `a`, затем `d`, `d`, `s`. Первый ход отклоняется, следующие три приводят к первому маяку. Полный выигрышный маршрут — `d d s d d w w w s s s s` со стартовой позиции.
 
 ## Windows и Web
 
-На Windows можно собрать тем же CMake с MinGW из терминала.
+На Windows из терминала MSYS2 с установленными GNU Make, GCC и Python 3 выполните следующие команды.
 
-```powershell
-cmake -S . -B build/native -G "MinGW Makefiles"
-cmake --build build/native
-.\build\native\polar-signal.exe
+```sh
+make CC=gcc
+./build/native/polar-signal.exe
 ```
 
 Для кросс-сборки Windows x86 и Web потребуется [Zig](https://ziglang.org/download/) в PATH. В обоих случаях компилируется то же ядро на C.
 
 ```sh
-cmake -S . -B build/ports -DPOLAR_WINDOWS_X86=ON -DPOLAR_WEB=ON
-cmake --build build/ports --target polar-windows-x86 polar-web
+make windows-x86 web
 ```
 
 Исполняемый файл Windows находится в `build/ports/windows-x86/polar-signal.exe`. Для Web выполните `python3 -m http.server 8080 --bind 127.0.0.1 --directory build/ports/web` и откройте `http://127.0.0.1:8080/`. Управление доступно через WASD, стрелки и кнопки на странице.
@@ -49,26 +48,21 @@ cmake --build build/ports --target polar-windows-x86 polar-web
 ## Тесты
 
 ```sh
-cmake -S . -B build/native
-cmake --build build/native
-ctest --test-dir build/native --output-on-failure
+make test
 ```
-
-Эти же команды запускаются через `make test`.
 
 | Тест | Что проверяет |
 | --- | --- |
-| `vm_unit` | Арифметику ВМ, границы памяти и стека, неверный переход и лимит циклов |
-| `game_integration` | Границы поля, стену, закрытую станцию, победу на последней единице энергии и проигрыш |
-| `model_based` | 500 воспроизводимых последовательностей по 32 действия. После каждого шага состояние ВМ сверяется с независимой моделью, включая позицию, энергию, маяки, карту и результат |
+| `vm` | Арифметику ВМ, границы памяти и стека, неверный переход и лимит циклов |
+| `story` | Границы поля, стену, закрытую станцию, победу на последней единице энергии и проигрыш |
+| `model` | 500 воспроизводимых последовательностей по 32 действия. После каждого шага состояние ВМ сверяется с независимой моделью, включая позицию, энергию, маяки, карту и результат |
 
 Реализация тестов находится в [tests/checks.c](tests/checks.c).
 
 Для отдельной проверки на 32-битном x86 можно собрать ELF с теми же тестами и выполнить его в Unicorn.
 
 ```sh
-cmake -S . -B build/probe -DPOLAR_X86_PROBE=ON
-cmake --build build/probe --target polar-x86-probe
+make x86-probe
 python3 -m venv .local/x86
 .local/x86/bin/python -m pip install unicorn pyelftools
 .local/x86/bin/python tools/check_x86.py build/probe/relay-x86.elf
@@ -78,7 +72,7 @@ python3 -m venv .local/x86
 
 | Категория | Сборка | Проверка |
 | --- | --- | --- |
-| Unix | macOS ARM64, 64 бита | Нативная победная партия и все три теста CTest |
+| Unix | macOS ARM64, 64 бита | Нативная победная партия и все три теста `make test` |
 | Windows | PE32, Intel x86, 32 бита | Победная партия через Wibo на macOS. После приведения CRLF к LF её вывод совпал с нативным |
 | Web | WebAssembly | Chromium. Ввод с клавиатуры и кнопками, отклонение хода, победа, повторный запуск |
 
