@@ -4,11 +4,22 @@ const moves = [...document.querySelectorAll("[data-key]")];
 const arrows = { ArrowUp: "w", ArrowLeft: "a", ArrowDown: "s", ArrowRight: "d" };
 const decoder = new TextDecoder();
 
-try {
+async function loadGame() {
   const response = await fetch("./polar.wasm");
   if (!response.ok) throw new Error(`WebAssembly: HTTP ${response.status}`);
-  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
+
+  // The linker supplies a WASI polling import, but the game never waits on files or timers.
+  const wasi = { poll_oneoff: () => 52 }; // WASI ENOSYS.
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
+    wasi_snapshot_preview1: wasi,
+  });
   const game = instance.exports;
+  game._initialize();
+  return game;
+}
+
+try {
+  const game = await loadGame();
 
   function render() {
     const start = game.web_render();
@@ -19,14 +30,15 @@ try {
   }
 
   function start() {
-    if (!game.web_reset()) throw new Error("Ошибка инициализации ВМ");
+    if (!game.web_reset()) throw new Error("Ошибка инициализации Lua");
     render();
   }
 
   function act(key) {
     if (game.web_finished()) return;
     if (!game.web_key(key.charCodeAt(0))) {
-      field.textContent = "Ошибка исполнения ВМ";
+      field.textContent = "Ошибка исполнения правил Lua";
+      for (const button of moves) button.disabled = true;
       return;
     }
     render();

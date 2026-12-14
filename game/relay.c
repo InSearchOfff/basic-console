@@ -1,77 +1,123 @@
-#define RELAY_RULES_IMPLEMENTATION
+#include <stdlib.h>
 #include "relay.h"
+#include "lua.h"
+#include "lauxlib.h"
+#include "relay_script.h"
 
-static bool run_rules(Vm *game, size_t entry)
+static bool read_value(lua_State *lua, int max, int *out)
 {
-    size_t count = sizeof relay_code / sizeof relay_code[0];
-    return vm_run(game, relay_code, count, entry) == VM_OK;
+    int is_integer;
+    lua_Integer value = lua_tointegerx(lua, -1, &is_integer);
+    lua_pop(lua, 1);
+    if (!is_integer || value < 0 || value > max) return false;
+    *out = (int)value;
+    return true;
 }
 
-bool relay_reset(Vm *game)
+static bool read_field(lua_State *lua, const char *name, int max, int *out)
 {
-    for (size_t i = 0; i < VM_CELLS; ++i) game->cell[i] = 0;
-    return run_rules(game, RULE_BOOT);
+    lua_getfield(lua, -1, name);
+    return read_value(lua, max, out);
 }
 
-bool relay_step(Vm *game, unsigned char key)
+static bool read_state(lua_State *lua, RelayState *state)
 {
-    game->cell[RULE_KEY] = key;
-    return run_rules(game, RULE_TURN);
-}
+    if (!lua_istable(lua, -1)) return false;
+    if (!read_field(lua, "x", RELAY_WIDTH - 1, &state->x) ||
+        !read_field(lua, "y", RELAY_HEIGHT - 1, &state->y) ||
+        !read_field(lua, "energy", 65535, &state->energy) ||
+        !read_field(lua, "signals", RELAY_TILES, &state->signals) ||
+        !read_field(lua, "status", RELAY_LOST, &state->status) ||
+        !read_field(lua, "message", RELAY_UNKNOWN, &state->message)) return false;
 
-bool relay_finished(const Vm *game)
-{
-    return game->cell[RULE_STATUS] != RULE_PLAYING;
-}
-
-static char *append(char *out, const char *text)
-{
-    while (*text) *out++ = *text++;
-    return out;
-}
-
-static char *append_number(char *out, unsigned value)
-{
-    char reversed[5];
-    unsigned count = 0;
-    do {
-        reversed[count++] = (char)('0' + value % 10);
-        value /= 10;
-    } while (value);
-    while (count != 0) *out++ = reversed[--count];
-    return out;
-}
-
-void relay_render(const Vm *game, char text[RELAY_TEXT_SIZE])
-{
-    static const char *const messages[] = {
-        [RULE_READY] = "Collect both beacons (*) and reach the station (E).",
-        [RULE_MOVED] = "One unit of energy used.",
-        [RULE_BLOCKED] = "Blocked. Energy unchanged.",
-        [RULE_LOCKED] = "Station locked. Collect both beacons first.",
-        [RULE_FOUND] = "Beacon collected.",
-        [RULE_WIN] = "Signal sent. You win!",
-        [RULE_LOSE] = "Energy depleted. Mission failed.",
-        [RULE_UNKNOWN] = "Use W, A, S or D.",
-    };
-    static const char tiles[] = ".#*E";
-    char *out = text;
-    for (unsigned y = 0; y < RULE_HEIGHT; ++y) {
-        for (unsigned x = 0; x < RULE_WIDTH; ++x) {
-            unsigned index = RULE_BOARD + y * RULE_WIDTH + x;
-            unsigned tile = game->cell[index];
-            bool player = x == game->cell[RULE_X] && y == game->cell[RULE_Y];
-            *out++ = player ? '@' : tiles[tile];
-            *out++ = ' ';
-        }
-        *out++ = '\n';
+    lua_getfield(lua, -1, "board");
+    bool valid = lua_istable(lua, -1);
+    for (int i = 0; valid && i < RELAY_TILES; ++i) {
+        lua_rawgeti(lua, -1, i + 1);
+        valid = read_value(lua, RELAY_EXIT, &state->board[i]);
     }
-    out = append(out, "\nEnergy: ");
-    out = append_number(out, game->cell[RULE_ENERGY]);
-    out = append(out, "  Beacons: ");
-    out = append_number(out, game->cell[RULE_SIGNALS]);
-    out = append(out, "/2\n");
-    out = append(out, messages[game->cell[RULE_MESSAGE]]);
-    *out++ = '\n';
-    *out = '\0';
+    lua_pop(lua, 1);
+    return valid;
+}
+
+static void push_rule(RelayGame *game, const char *name)
+{
+    lua_rawgeti(game->lua, LUA_REGISTRYINDEX, game->rules_ref);
+    lua_getfield(game->lua, -1, name);
+    lua_remove(game->lua, -2);
+}
+
+static void *resize(void *host, void *memory, size_t old_size, size_t new_size)
+{
+    (void)host;
+    (void)old_size;
+    if (new_size == 0) {
+        free(memory);
+        return NULL;
+    }
+    return realloc(memory, new_size);
+}
+
+bool relay_open(RelayGame *game)
+{
+    /* The embedded rules use fixed keys and accept only single characters. */
+    game->lua = lua_newstate(resize, NULL, 0);
+    if (!game->lua) return false;
+    game->state_ref = LUA_NOREF;
+    lua_State *lua = game->lua;
+
+    /* Rules use Lua's language primitives. No standard libraries are opened. */
+    if (luaL_loadbufferx(lua, (const char *)relay_script, sizeof relay_script, "@relay.lua", "t") == LUA_OK &&
+        lua_pcall(lua, 0, 1, 0) == LUA_OK && lua_istable(lua, -1)) {
+        game->rules_ref = luaL_ref(lua, LUA_REGISTRYINDEX);
+        if (relay_reset(game)) return true;
+    }
+    relay_close(game);
+    return false;
+}
+
+void relay_close(RelayGame *game)
+{
+    if (game->lua) lua_close(game->lua);
+    game->lua = NULL;
+}
+
+bool relay_reset(RelayGame *game)
+{
+    lua_State *lua = game->lua;
+    int top = lua_gettop(lua);
+    RelayState state;
+    push_rule(game, "initial");
+    bool ok = lua_pcall(lua, 0, 1, 0) == LUA_OK && read_state(lua, &state);
+    if (ok) {
+        luaL_unref(lua, LUA_REGISTRYINDEX, game->state_ref);
+        game->state_ref = luaL_ref(lua, LUA_REGISTRYINDEX);
+        game->state = state;
+    }
+    lua_settop(lua, top);
+    return ok;
+}
+
+bool relay_step(RelayGame *game, unsigned char key)
+{
+    lua_State *lua = game->lua;
+    int top = lua_gettop(lua);
+    char input = (char)key;
+    push_rule(game, "move");
+    lua_rawgeti(lua, LUA_REGISTRYINDEX, game->state_ref);
+    lua_pushlstring(lua, &input, 1);
+    bool ok = lua_pcall(lua, 2, 0, 0) == LUA_OK;
+    if (ok) {
+        RelayState state;
+        lua_rawgeti(lua, LUA_REGISTRYINDEX, game->state_ref);
+        ok = read_state(lua, &state);
+        if (ok) game->state = state;
+    }
+    lua_settop(lua, top);
+    return ok;
+}
+
+bool relay_finished(const RelayGame *game)
+{
+    return game->state.status != RELAY_PLAYING;
 }

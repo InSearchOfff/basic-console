@@ -1,5 +1,6 @@
 PYTHON ?= python3
 ZIG ?= zig
+WASI_CC ?= $(if $(WASI_SDK_PATH),$(WASI_SDK_PATH)/bin/clang,clang)
 CFLAGS ?= -O2
 
 ifeq ($(OS),Windows_NT)
@@ -9,20 +10,23 @@ endif
 NATIVE = build/native
 PORTS = build/ports
 WEB = $(PORTS)/web
-RULES = build/generated/rules.h
+SCRIPT = build/generated/relay_script.h
 GAME = $(NATIVE)/polar-signal$(EXEEXT)
 TESTS = $(NATIVE)/relay-tests$(EXEEXT)
 WINDOWS_EXE = $(PORTS)/windows-x86/polar-signal.exe
-X86_ELF = build/probe/relay-x86.elf
-INCLUDES = -Iengine -Igame -Ibuild/generated
-CORE_SRC = engine/vm.c game/relay.c
-CORE_DEPS = engine/vm.h game/relay.h $(RULES) Makefile
-TEST_SRC = tests/checks.c
+WINDOWS_TESTS = $(PORTS)/windows-x86/relay-tests.exe
+LUA = third_party/lua
+LUA_SRC = $(wildcard $(LUA)/*.c)
+LUA_HEADERS = $(wildcard $(LUA)/*.h)
+LUA_OBJS = $(patsubst $(LUA)/%.c,$(NATIVE)/lua/%.o,$(LUA_SRC))
+INCLUDES = -I$(LUA) -Igame -Ibuild/generated
+CORE_SRC = game/relay.c game/render.c
+CORE_DEPS = game/relay.h $(SCRIPT) $(LUA_HEADERS) Makefile
+TEST_SRC = tests/checks.c tests/main.c
 TEST_DEPS = tests/checks.h
 CROSS_FLAGS = -std=c17 -O2 $(INCLUDES)
-FREESTANDING = -ffreestanding -fno-builtin -nostdlib
 
-.PHONY: all run test web windows-x86 x86-probe
+.PHONY: all run test web windows-x86
 
 all: $(GAME)
 
@@ -30,42 +34,44 @@ run: $(GAME)
 	./$(GAME)
 
 test: $(TESTS)
-	./$(TESTS) vm
+	./$(TESTS) lua
 	./$(TESTS) story
 	./$(TESTS) model
 
 web: $(WEB)/polar.wasm $(WEB)/index.html $(WEB)/app.mjs
 
-windows-x86: $(WINDOWS_EXE)
+windows-x86: $(WINDOWS_EXE) $(WINDOWS_TESTS)
 
-x86-probe: $(X86_ELF)
+$(SCRIPT): game/relay.lua tools/embed_lua.py Makefile
+	$(PYTHON) tools/embed_lua.py $< $@
 
-$(RULES): game/relay.asm tools/assemble.py Makefile
-	$(PYTHON) tools/assemble.py $< $@
-
-$(GAME): $(CORE_SRC) app/terminal.c $(CORE_DEPS)
+$(NATIVE)/lua/%.o: $(LUA)/%.c $(LUA_HEADERS) Makefile
 	mkdir -p $(@D)
-	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) app/terminal.c $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -I$(LUA) -c $< -o $@
 
-$(TESTS): $(CORE_SRC) $(TEST_SRC) tests/main.c $(CORE_DEPS) $(TEST_DEPS)
+$(GAME): $(CORE_SRC) app/terminal.c $(LUA_OBJS) $(CORE_DEPS)
 	mkdir -p $(@D)
-	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) $(TEST_SRC) tests/main.c $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) app/terminal.c $(LUA_OBJS) $(LDFLAGS) $(LDLIBS) -lm -o $@
 
-$(WEB)/polar.wasm: $(CORE_SRC) app/web.c $(CORE_DEPS)
+$(TESTS): $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(CORE_DEPS) $(TEST_DEPS)
 	mkdir -p $(@D)
-	$(ZIG) cc -target wasm32-freestanding $(CROSS_FLAGS) $(FREESTANDING) \
-	    -Wl,--no-entry -Wl,--export-memory -Wl,--export=web_reset -Wl,--export=web_key \
-	    -Wl,--export=web_render -Wl,--export=web_finished $(CORE_SRC) app/web.c -o $@
+	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(LDFLAGS) $(LDLIBS) -lm -o $@
+
+$(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS)
+	mkdir -p $(@D)
+	$(WASI_CC) --target=wasm32-wasip1 -mexec-model=reactor -mexception-handling \
+	    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false -Dl_signalT=int $(CROSS_FLAGS) \
+	    -Wl,--export-memory -Wl,--export=web_reset -Wl,--export=web_key \
+	    -Wl,--export=web_render -Wl,--export=web_finished $(CORE_SRC) $(LUA_SRC) app/web.c -lsetjmp -lm -o $@
 
 $(WEB)/%: web/%
 	mkdir -p $(@D)
 	cp $< $@
 
-$(WINDOWS_EXE): $(CORE_SRC) app/terminal.c $(CORE_DEPS)
+$(WINDOWS_EXE): $(CORE_SRC) $(LUA_SRC) app/terminal.c $(CORE_DEPS)
 	mkdir -p $(@D)
-	$(ZIG) cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) app/terminal.c -o $@
+	$(ZIG) cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o $@
 
-$(X86_ELF): $(CORE_SRC) $(TEST_SRC) tests/x86_entry.c $(CORE_DEPS) $(TEST_DEPS)
+$(WINDOWS_TESTS): $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) $(CORE_DEPS) $(TEST_DEPS)
 	mkdir -p $(@D)
-	$(ZIG) cc -target x86-freestanding $(CROSS_FLAGS) $(FREESTANDING) -static \
-	    -Wl,-e,architecture_probe $(CORE_SRC) $(TEST_SRC) tests/x86_entry.c -o $@
+	$(ZIG) cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o $@
