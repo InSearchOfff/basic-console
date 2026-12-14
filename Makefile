@@ -1,10 +1,16 @@
-PYTHON ?= python3
 ZIG ?= zig
 WASI_CC ?= $(if $(WASI_SDK_PATH),$(WASI_SDK_PATH)/bin/clang,clang)
 CFLAGS ?= -O2
 
 ifeq ($(OS),Windows_NT)
+PYTHON ?= python
 EXEEXT = .exe
+ifeq ($(origin CC),default)
+CC = gcc
+endif
+RUN = $(PYTHON) -c "from pathlib import Path; import subprocess, sys; raise SystemExit(subprocess.call([str(Path(sys.argv[1])), *sys.argv[2:]]))"
+else
+PYTHON ?= python3
 endif
 
 NATIVE = build/native
@@ -13,8 +19,10 @@ WEB = $(PORTS)/web
 SCRIPT = build/generated/relay_script.h
 GAME = $(NATIVE)/polar-signal$(EXEEXT)
 TESTS = $(NATIVE)/relay-tests$(EXEEXT)
-WINDOWS_EXE = $(PORTS)/windows-x86/polar-signal.exe
-WINDOWS_TESTS = $(PORTS)/windows-x86/relay-tests.exe
+WINDOWS_X86 = $(PORTS)/windows-x86
+WINDOWS_X64 = $(PORTS)/windows-x64
+WINDOWS_GAMES = $(WINDOWS_X86)/polar-signal.exe $(WINDOWS_X64)/polar-signal.exe
+WINDOWS_TESTS = $(WINDOWS_X86)/relay-tests.exe $(WINDOWS_X64)/relay-tests.exe
 LUA = third_party/lua
 LUA_SRC = $(wildcard $(LUA)/*.c)
 LUA_HEADERS = $(wildcard $(LUA)/*.h)
@@ -25,53 +33,58 @@ CORE_DEPS = game/relay.h $(SCRIPT) $(LUA_HEADERS) Makefile
 TEST_SRC = tests/checks.c tests/main.c
 TEST_DEPS = tests/checks.h
 CROSS_FLAGS = -std=c17 -O2 $(INCLUDES)
+MKDIR = $(PYTHON) -c "from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)"
+COPY = $(PYTHON) -c "from shutil import copyfile; import sys; copyfile(sys.argv[1], sys.argv[2])"
 
-.PHONY: all run test web windows-x86
+.PHONY: all run test web windows-x86 windows-x64
 
 all: $(GAME)
 
 run: $(GAME)
-	./$(GAME)
+	$(RUN) "$(GAME)"
 
 test: $(TESTS)
-	./$(TESTS) lua
-	./$(TESTS) story
-	./$(TESTS) model
+	$(RUN) "$(TESTS)" lua
+	$(RUN) "$(TESTS)" story
+	$(RUN) "$(TESTS)" model
 
 web: $(WEB)/polar.wasm $(WEB)/index.html $(WEB)/app.mjs
 
-windows-x86: $(WINDOWS_EXE) $(WINDOWS_TESTS)
+windows-x86: $(WINDOWS_X86)/polar-signal.exe $(WINDOWS_X86)/relay-tests.exe
+
+windows-x64: $(WINDOWS_X64)/polar-signal.exe $(WINDOWS_X64)/relay-tests.exe
+
+$(NATIVE) $(NATIVE)/lua $(WEB):
+	$(MKDIR) "$@"
 
 $(SCRIPT): game/relay.lua tools/embed_lua.py Makefile
 	$(PYTHON) tools/embed_lua.py $< $@
 
-$(NATIVE)/lua/%.o: $(LUA)/%.c $(LUA_HEADERS) Makefile
-	mkdir -p $(@D)
+$(NATIVE)/lua/%.o: $(LUA)/%.c $(LUA_HEADERS) Makefile | $(NATIVE)/lua
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -I$(LUA) -c $< -o $@
 
-$(GAME): $(CORE_SRC) app/terminal.c $(LUA_OBJS) $(CORE_DEPS)
-	mkdir -p $(@D)
+$(GAME): $(CORE_SRC) app/terminal.c $(LUA_OBJS) $(CORE_DEPS) | $(NATIVE)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) app/terminal.c $(LUA_OBJS) $(LDFLAGS) $(LDLIBS) -lm -o $@
 
-$(TESTS): $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(CORE_DEPS) $(TEST_DEPS)
-	mkdir -p $(@D)
+$(TESTS): $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(CORE_DEPS) $(TEST_DEPS) | $(NATIVE)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $(INCLUDES) $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(LDFLAGS) $(LDLIBS) -lm -o $@
 
-$(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS)
-	mkdir -p $(@D)
+$(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS) | $(WEB)
 	"$(WASI_CC)" --target=wasm32-wasip1 -mexec-model=reactor -mexception-handling \
 	    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false -Dl_signalT=int $(CROSS_FLAGS) \
 	    -Wl,--export-memory -Wl,--export=web_reset -Wl,--export=web_key \
 	    -Wl,--export=web_render -Wl,--export=web_finished $(CORE_SRC) $(LUA_SRC) app/web.c -lsetjmp -lm -o $@
 
-$(WEB)/%: web/%
-	mkdir -p $(@D)
-	cp $< $@
+$(WEB)/%: web/% | $(WEB)
+	$(COPY) "$<" "$@"
 
-$(WINDOWS_EXE): $(CORE_SRC) $(LUA_SRC) app/terminal.c $(CORE_DEPS)
-	mkdir -p $(@D)
-	"$(ZIG)" cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o $@
+$(WINDOWS_X86)/%.exe: WINDOWS_TARGET = x86-windows-gnu
+$(WINDOWS_X64)/%.exe: WINDOWS_TARGET = x86_64-windows-gnu
 
-$(WINDOWS_TESTS): $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) $(CORE_DEPS) $(TEST_DEPS)
-	mkdir -p $(@D)
-	"$(ZIG)" cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o $@
+$(WINDOWS_GAMES): %/polar-signal.exe: $(CORE_SRC) $(LUA_SRC) app/terminal.c $(CORE_DEPS)
+	$(MKDIR) "$*"
+	"$(ZIG)" cc -target $(WINDOWS_TARGET) $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o "$@"
+
+$(WINDOWS_TESTS): %/relay-tests.exe: $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) $(CORE_DEPS) $(TEST_DEPS)
+	$(MKDIR) "$*"
+	"$(ZIG)" cc -target $(WINDOWS_TARGET) $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o "$@"

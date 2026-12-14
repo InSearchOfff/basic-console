@@ -18,11 +18,19 @@ make run
 
 Для короткого показа введите `a`, затем `d`, `d`, `s`. Первый ход отклоняется, следующие три приводят к первому маяку. Выигрышный маршрут со старта — `d d s d d w w w s s s s`.
 
-## Windows и Web
+## Windows x64
 
-На Windows в терминале MSYS2 с GNU Make, GCC и Python 3 можно собрать и запустить игру командой `make run CC=gcc`.
+[Скачать готовый polar-signal-windows-x64.exe](https://github.com/InSearchOfff/basic-console/releases/download/windows-x64-v1/polar-signal-windows-x64.exe). Сохраните файл, откройте PowerShell в той же папке и выполните команду.
 
-Кросс-сборка для Windows x86 использует [Zig](https://ziglang.org/download/). Команда `make windows-x86` создаёт игровые `polar-signal.exe` и тестовые `relay-tests.exe` в папке `build/ports/windows-x86`.
+```powershell
+.\polar-signal-windows-x64.exe
+```
+
+Для запуска готового файла достаточно Windows x64. Для сборки исходников на Windows откройте терминал MSYS2 UCRT64 с GNU Make, GCC и Python 3. Выполните `make run` из папки проекта. Результат сборки появится в `build/native/polar-signal.exe`.
+
+Кросс-сборка использует [Zig](https://ziglang.org/download/). Команда `make windows-x64` создаёт игру и тесты в `build/ports/windows-x64`. Команда `make windows-x86` собирает 32-битные варианты в `build/ports/windows-x86`.
+
+## Web
 
 Для Web нужен [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases) с поддержкой `libsetjmp` и исключений WebAssembly. Проверка выполнена с WASI SDK 35.0.
 
@@ -59,6 +67,7 @@ make test
 | Категория | Сборка | Проверка |
 | --- | --- | --- |
 | Unix | macOS ARM64, 64 бита | Победная партия в нативном терминале и все три теста |
+| Windows | PE32+, x86-64, 64 бита | Победная партия, выход и все три теста под Wine |
 | Windows | PE32, Intel x86, 32 бита | Победная партия и все три теста под Wine в режиме WoW64 |
 | Web | WebAssembly | Победная партия, клавиатура, кнопки и перезапуск в Chromium |
 
