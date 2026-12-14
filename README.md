@@ -73,3 +73,15 @@ python3 -m venv .local/x86
 .local/x86/bin/python -m pip install unicorn pyelftools
 .local/x86/bin/python tools/check_x86.py build/probe/relay-x86.elf
 ```
+
+## Проверенные сборки
+
+| Категория | Сборка | Проверка |
+| --- | --- | --- |
+| Unix | macOS ARM64, 64 бита | Нативная победная партия и все три теста CTest |
+| Windows | PE32, Intel x86, 32 бита | Победная партия через Wibo на macOS. После приведения CRLF к LF её вывод совпал с нативным |
+| Web | WebAssembly | Chromium. Ввод с клавиатуры и кнопками, отклонение хода, победа, повторный запуск |
+
+Отдельно все три теста ядра прошли в 32-битном режиме i386 через Unicorn.
+
+![Браузерная сборка после первого хода](docs/polar-signal.png)
