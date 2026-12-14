@@ -1,14 +1,14 @@
-NODE ?= node
-BASIC ?= .local/jumpingballs.bas
-VINTBAS ?= $(if $(wildcard .local/vintbas),.local/vintbas,vintbas)
+CMAKE ?= $(if $(wildcard .local/cmake/bin/cmake),.local/cmake/bin/cmake,cmake)
+CTEST ?= $(if $(wildcard .local/cmake/bin/ctest),.local/cmake/bin/ctest,ctest)
 
 .PHONY: all run test
 
 all:
-	$(NODE) scripts/build.mjs
+	$(CMAKE) -S . -B build/native
+	$(CMAKE) --build build/native
 
 run: all
-	$(NODE) build/basic.mjs "$(BASIC)"
+	./build/native/polar-signal
 
 test: all
-	$(NODE) tests/compare.mjs "$(BASIC)" "$(VINTBAS)"
+	$(CTEST) --test-dir build/native --output-on-failure

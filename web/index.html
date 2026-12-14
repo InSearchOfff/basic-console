@@ -3,38 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jumping Balls · BASIC</title>
+  <title>Полярный сигнал</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #e8edf5; color: #23304c; font: 16px system-ui, sans-serif; }
-    main { width: min(52rem, calc(100% - 2rem)); margin: 2rem auto; }
-    h1 { margin: 0 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.045em; }
-    label { display: block; font-weight: 600; }
-    #file { max-width: 100%; margin-top: .5rem; }
-    pre { min-height: 16rem; max-height: 55vh; overflow: auto; margin: 1rem 0 0; padding: 1rem;
-      background: #223050; color: #e1ecea; white-space: pre-wrap; overflow-wrap: anywhere;
-      font: .9rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
-    form { display: flex; padding: .65rem; gap: .5rem; background: #223050; }
-    input, button { font: inherit; }
-    input[type="text"], button { min-height: 2.45rem; border: 1px solid #a9b6ca;
-      border-radius: .2rem; background: #f7f9fd; color: #23304c; padding: .3rem .6rem; }
-    input[type="text"] { flex: 1; min-width: 0; }
-    button:disabled { opacity: .65; }
-    :focus-visible { outline: 2px solid #926ee0; outline-offset: 2px; }
+    main { width: min(34rem, calc(100% - 2rem)); margin: 2rem auto; }
+    h1 { margin: 0 0 .4rem; font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.045em; }
+    p { margin: 0 0 .9rem; }
+    pre { min-height: 15rem; overflow: auto; margin: 0; padding: 1.15rem; border-radius: .2rem;
+      background: #223050; color: #e1ecea; white-space: pre-wrap;
+      font: 1rem/1.55 ui-monospace, Menlo, Consolas, monospace; }
+    .controls { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .65rem; }
+    button { min-width: 2.8rem; min-height: 2.8rem; padding: .35rem .7rem; border: 1px solid #a9b6ca;
+      border-radius: .2rem; background: #f7f9fd; color: inherit; font: inherit; }
+    button:disabled { opacity: .6; }
+    :focus-visible { outline: 2px solid #684eb5; outline-offset: 2px; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Jumping Balls</h1>
-    <label for="file">Выберите листинг BASIC</label>
-    <input id="file" type="file" accept=".bas,.txt,text/plain">
-    <pre id="output" role="log" tabindex="0" aria-label="Вывод программы"></pre>
-    <form>
-      <input id="answer" type="text" aria-label="Ответ программе" placeholder="Ответ программе"
-        autocomplete="off" spellcheck="false" maxlength="2048" disabled>
-      <button disabled>Ввод</button>
-    </form>
+    <h1>Полярный сигнал</h1>
+    <p>Соберите два маяка (*) и доберитесь до станции (E). Движение — стрелками или WASD.</p>
+    <pre id="field" role="status">Загрузка игры…</pre>
+    <div class="controls">
+      <button data-key="w" aria-label="Вверх" disabled>↑</button>
+      <button data-key="a" aria-label="Влево" disabled>←</button>
+      <button data-key="s" aria-label="Вниз" disabled>↓</button>
+      <button data-key="d" aria-label="Вправо" disabled>→</button>
+      <button id="restart" disabled>Начать заново</button>
+    </div>
   </main>
-  <script type="module">/* JS */</script>
+  <script type="module" src="app.mjs"></script>
 </body>
 </html>
