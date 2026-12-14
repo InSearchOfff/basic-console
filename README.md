@@ -24,7 +24,7 @@ make run
 
 Кросс-сборка для Windows x86 использует [Zig](https://ziglang.org/download/). Команда `make windows-x86` создаёт игровые `polar-signal.exe` и тестовые `relay-tests.exe` в папке `build/ports/windows-x86`.
 
-Для Web нужен [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases) с поддержкой `libsetjmp`.
+Для Web нужен [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases) с поддержкой `libsetjmp` и исключений WebAssembly. Проверка выполнена с WASI SDK 35.0.
 
 ```sh
 make web WASI_SDK_PATH="/путь/к/wasi-sdk"
@@ -53,3 +53,13 @@ make test
 | `model` | 500 воспроизводимых последовательностей по 32 действия. После каждого шага результат Lua сверяется с независимой моделью на C, включая позицию, энергию, маяки, карту и результат |
 
 Реализация тестов находится в [tests/checks.c](tests/checks.c).
+
+## Проверенные сборки
+
+| Категория | Сборка | Проверка |
+| --- | --- | --- |
+| Unix | macOS ARM64, 64 бита | Победная партия в нативном терминале и все три теста |
+| Windows | PE32, Intel x86, 32 бита | Победная партия и все три теста под Wine в режиме WoW64 |
+| Web | WebAssembly | Победная партия, клавиатура, кнопки и перезапуск в Chromium |
+
+![Веб-версия после первого хода](docs/polar-signal.png)

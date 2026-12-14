@@ -59,7 +59,7 @@ $(TESTS): $(CORE_SRC) $(TEST_SRC) $(LUA_OBJS) $(CORE_DEPS) $(TEST_DEPS)
 
 $(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS)
 	mkdir -p $(@D)
-	$(WASI_CC) --target=wasm32-wasip1 -mexec-model=reactor -mexception-handling \
+	"$(WASI_CC)" --target=wasm32-wasip1 -mexec-model=reactor -mexception-handling \
 	    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false -Dl_signalT=int $(CROSS_FLAGS) \
 	    -Wl,--export-memory -Wl,--export=web_reset -Wl,--export=web_key \
 	    -Wl,--export=web_render -Wl,--export=web_finished $(CORE_SRC) $(LUA_SRC) app/web.c -lsetjmp -lm -o $@
@@ -70,8 +70,8 @@ $(WEB)/%: web/%
 
 $(WINDOWS_EXE): $(CORE_SRC) $(LUA_SRC) app/terminal.c $(CORE_DEPS)
 	mkdir -p $(@D)
-	$(ZIG) cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o $@
+	"$(ZIG)" cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o $@
 
 $(WINDOWS_TESTS): $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) $(CORE_DEPS) $(TEST_DEPS)
 	mkdir -p $(@D)
-	$(ZIG) cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o $@
+	"$(ZIG)" cc -target x86-windows-gnu $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o $@
