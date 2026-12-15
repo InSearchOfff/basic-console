@@ -6,7 +6,7 @@
 
 ## Запуск в терминале
 
-Для сборки нужны компилятор C17, GNU Make и Python 3. Официальное ядро Lua 5.5.1 включено в репозиторий. Python при сборке встраивает текст Lua-скрипта в приложение, поэтому исполняемый файл можно запускать отдельно.
+Для терминальной сборки нужны компилятор C17 и GNU Make. Официальное ядро Lua 5.5.1 включено в репозиторий. Утилита сборки на C встраивает Lua-скрипт в приложение, поэтому исполняемый файл можно запускать отдельно.
 
 ```sh
 git clone https://github.com/InSearchOfff/basic-console.git
@@ -26,7 +26,7 @@ make run
 .\polar-signal-windows-x64.exe
 ```
 
-Для запуска готового файла достаточно Windows x64. Для сборки исходников на Windows откройте терминал MSYS2 UCRT64 с GNU Make, GCC и Python 3. Выполните `make run` из папки проекта. Результат сборки появится в `build/native/polar-signal.exe`.
+Для запуска готового файла достаточно Windows x64. Для сборки исходников на Windows откройте терминал MSYS2 UCRT64 с GNU Make и GCC. Из папки проекта выполните `make all test && ./build/native/polar-signal.exe`. Команда соберёт игру, прогонит тесты и запустит её.
 
 Кросс-сборка использует [Zig](https://ziglang.org/download/). Команда `make windows-x64` создаёт игру и тесты в `build/ports/windows-x64`. Команда `make windows-x86` собирает 32-битные варианты в `build/ports/windows-x86`.
 
@@ -36,10 +36,9 @@ make run
 
 ```sh
 make web WASI_SDK_PATH="/путь/к/wasi-sdk"
-python3 -m http.server 8080 --bind 127.0.0.1 --directory build/ports/web
 ```
 
-Откройте `http://127.0.0.1:8080/`. Управление доступно через WASD, стрелки и кнопки. Браузер загружает сборку C и Lua в WebAssembly.
+Откройте `build/ports/web/index.html` в браузере. Страница загружает WebAssembly из локального JS-файла и запускается без сервера. Управление доступно через WASD, стрелки и кнопки.
 
 ## Как устроен проект
 

@@ -3,15 +3,15 @@ WASI_CC ?= $(if $(WASI_SDK_PATH),$(WASI_SDK_PATH)/bin/clang,clang)
 CFLAGS ?= -O2
 
 ifeq ($(OS),Windows_NT)
-PYTHON ?= python
 EXEEXT = .exe
 ifeq ($(origin CC),default)
 CC = gcc
 endif
-RUN = $(PYTHON) -c "from pathlib import Path; import subprocess, sys; raise SystemExit(subprocess.call([str(Path(sys.argv[1])), *sys.argv[2:]]))"
-else
-PYTHON ?= python3
 endif
+
+HOST_CC ?= $(CC)
+BUILD_TOOL = .polar-build-tool$(EXEEXT)
+BUILD_COMMAND = "$(abspath $(BUILD_TOOL))"
 
 NATIVE = build/native
 PORTS = build/ports
@@ -33,32 +33,34 @@ CORE_DEPS = game/relay.h $(SCRIPT) $(LUA_HEADERS) Makefile
 TEST_SRC = tests/checks.c tests/main.c
 TEST_DEPS = tests/checks.h
 CROSS_FLAGS = -std=c17 -O2 $(INCLUDES)
-MKDIR = $(PYTHON) -c "from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)"
-COPY = $(PYTHON) -c "from shutil import copyfile; import sys; copyfile(sys.argv[1], sys.argv[2])"
+.DELETE_ON_ERROR:
 
 .PHONY: all run test web windows-x86 windows-x64
 
 all: $(GAME)
 
 run: $(GAME)
-	$(RUN) "$(GAME)"
+	"$(abspath $(GAME))"
 
 test: $(TESTS)
-	$(RUN) "$(TESTS)" lua
-	$(RUN) "$(TESTS)" story
-	$(RUN) "$(TESTS)" model
+	"$(abspath $(TESTS))" lua
+	"$(abspath $(TESTS))" story
+	"$(abspath $(TESTS))" model
 
-web: $(WEB)/polar.wasm $(WEB)/index.html $(WEB)/app.mjs
+web: $(WEB)/polar-wasm.js $(WEB)/index.html $(WEB)/app.js
 
 windows-x86: $(WINDOWS_X86)/polar-signal.exe $(WINDOWS_X86)/relay-tests.exe
 
 windows-x64: $(WINDOWS_X64)/polar-signal.exe $(WINDOWS_X64)/relay-tests.exe
 
-$(NATIVE) $(NATIVE)/lua $(WEB):
-	$(MKDIR) "$@"
+$(BUILD_TOOL): tools/build.c Makefile
+	$(HOST_CC) -std=c17 -O2 "$<" -o "$@"
 
-$(SCRIPT): game/relay.lua tools/embed_lua.py Makefile
-	$(PYTHON) tools/embed_lua.py $< $@
+build/generated $(NATIVE) $(NATIVE)/lua $(WEB) $(WINDOWS_X86) $(WINDOWS_X64): | $(BUILD_TOOL)
+	$(BUILD_COMMAND) mkdir "$@"
+
+$(SCRIPT): game/relay.lua $(BUILD_TOOL) | build/generated
+	$(BUILD_COMMAND) embed-lua "$<" "$@"
 
 $(NATIVE)/lua/%.o: $(LUA)/%.c $(LUA_HEADERS) Makefile | $(NATIVE)/lua
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -I$(LUA) -c $< -o $@
@@ -75,16 +77,19 @@ $(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS) | $(WEB)
 	    -Wl,--export-memory -Wl,--export=web_reset -Wl,--export=web_key \
 	    -Wl,--export=web_render -Wl,--export=web_finished $(CORE_SRC) $(LUA_SRC) app/web.c -lsetjmp -lm -o $@
 
-$(WEB)/%: web/% | $(WEB)
-	$(COPY) "$<" "$@"
+$(WEB)/polar-wasm.js: $(WEB)/polar.wasm $(BUILD_TOOL) | $(WEB)
+	$(BUILD_COMMAND) embed-wasm "$<" "$@"
+
+$(WEB)/%: web/% $(BUILD_TOOL) | $(WEB)
+	$(BUILD_COMMAND) copy "$<" "$@"
 
 $(WINDOWS_X86)/%.exe: WINDOWS_TARGET = x86-windows-gnu
+$(WINDOWS_X86)/polar-signal.exe $(WINDOWS_X86)/relay-tests.exe: | $(WINDOWS_X86)
 $(WINDOWS_X64)/%.exe: WINDOWS_TARGET = x86_64-windows-gnu
+$(WINDOWS_X64)/polar-signal.exe $(WINDOWS_X64)/relay-tests.exe: | $(WINDOWS_X64)
 
 $(WINDOWS_GAMES): %/polar-signal.exe: $(CORE_SRC) $(LUA_SRC) app/terminal.c $(CORE_DEPS)
-	$(MKDIR) "$*"
 	"$(ZIG)" cc -target $(WINDOWS_TARGET) $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) app/terminal.c -lm -o "$@"
 
 $(WINDOWS_TESTS): %/relay-tests.exe: $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) $(CORE_DEPS) $(TEST_DEPS)
-	$(MKDIR) "$*"
 	"$(ZIG)" cc -target $(WINDOWS_TARGET) $(CROSS_FLAGS) $(CORE_SRC) $(LUA_SRC) $(TEST_SRC) -lm -o "$@"
