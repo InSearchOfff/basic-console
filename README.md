@@ -4,29 +4,29 @@
 
 `@` — игрок, `*` — маяк, `#` — стена, `E` — станция. Каждый допустимый шаг тратит одну единицу энергии. Стены, выход за границу и попытка войти на станцию без обоих маяков энергию не тратят.
 
-## Запуск в терминале
+## Сборка и запуск на Windows x64
 
-Для терминальной сборки нужны компилятор C17 и GNU Make. Официальное ядро Lua 5.5.1 включено в репозиторий. Утилита сборки на C встраивает Lua-скрипт в приложение, поэтому исполняемый файл можно запускать отдельно.
-
-```sh
-git clone https://github.com/InSearchOfff/basic-console.git
-cd basic-console
-make run
-```
-
-Команда `make` только собирает игру. Готовый файл находится в `build/native/polar-signal`. Управление в терминале — `W`, `A`, `S`, `D` с подтверждением Enter. Выход — `Q`.
-
-Для короткого показа введите `a`, затем `d`, `d`, `s`. Первый ход отклоняется, следующие три приводят к первому маяку. Выигрышный маршрут со старта — `d d s d d w w w s s s s`.
-
-## Windows x64
-
-[Скачать готовый polar-signal-windows-x64.exe](https://github.com/InSearchOfff/basic-console/releases/download/windows-x64-v1/polar-signal-windows-x64.exe). Сохраните файл, откройте PowerShell в той же папке и выполните команду.
+После клонирования откройте PowerShell или CMD в папке проекта и выполните одну команду.
 
 ```powershell
-.\polar-signal-windows-x64.exe
+.\build-windows.cmd
 ```
 
-Для запуска готового файла достаточно Windows x64. Для сборки исходников на Windows откройте терминал MSYS2 UCRT64 с GNU Make и GCC. Из папки проекта выполните `make all test && ./build/native/polar-signal.exe`. Команда соберёт игру, прогонит тесты и запустит её.
+При первом запуске нужен интернет для загрузки архива размером около 70 МБ. Скрипт скачивает портативный [w64devkit 2.12.1](https://github.com/skeeto/w64devkit/releases/tag/v2.12.1) с GCC и GNU Make, проверяет SHA-256 и сохраняет инструменты в `.local`. Затем `make all test` собирает `build/native/polar-signal.exe` и прогоняет три теста. Игра открывается в терминале после успешной сборки и тестов.
+
+Если GCC и GNU Make уже доступны, можно выполнить `make all test` и запустить `build/native/polar-signal.exe`. Для запуска готовой версии можно скачать [polar-signal-windows-x64.exe](https://github.com/InSearchOfff/basic-console/releases/download/windows-x64-v1/polar-signal-windows-x64.exe).
+
+## Управление
+
+Введите `W`, `A`, `S` или `D` и нажмите Enter. Клавиша `Q` завершает игру. Для короткого показа введите `a`, затем `d`, `d`, `s`. Первый ход отклоняется, следующие три приводят к первому маяку. Выигрышный маршрут со старта — `d d s d d w w w s s s s`.
+
+## Остальные варианты сборки
+
+На macOS и Linux с компилятором C17 и GNU Make запустите проект следующей командой.
+
+```sh
+make run
+```
 
 Кросс-сборка использует [Zig](https://ziglang.org/download/). Команда `make windows-x64` создаёт игру и тесты в `build/ports/windows-x64`. Команда `make windows-x86` собирает 32-битные варианты в `build/ports/windows-x86`.
 
@@ -42,10 +42,12 @@ make web WASI_SDK_PATH="/путь/к/wasi-sdk"
 
 ## Как устроен проект
 
-- [game/relay.lua](game/relay.lua) задаёт карту и правила. Здесь проверяются ходы, списывается энергия и определяются победа и проигрыш.
-- [game/relay.c](game/relay.c) встраивает стандартный движок Lua. C вызывает функции `initial` и `move` и читает состояние для отображения.
-- [game/render.c](game/render.c) формирует текстовое поле. [app/terminal.c](app/terminal.c) выводит его в терминал. [app/web.c](app/web.c) экспортирует тот же интерфейс в WebAssembly.
-- [third_party/lua](third_party/lua) содержит неизменённые исходники Lua 5.5.1 и [лицензию MIT](third_party/lua/LICENSE).
+1. Начните с карты и двух функций `initial` и `move`. Первая создаёт состояние игры. Вторая проверяет ход, тратит энергию на допустимый шаг и проверяет условия победы или проигрыша. [game/relay.lua](game/relay.lua)
+2. Покажите главный цикл. Терминал выводит поле, читает букву и передаёт её через `relay_step` в Lua. [app/terminal.c](app/terminal.c)
+3. Покажите связку C и Lua. Функция `relay_step` вызывает `move` и считывает обновлённое состояние. Отдельная функция рисует это состояние. [game/relay.c](game/relay.c) · [game/render.c](game/render.c)
+4. Покажите выигрышный сценарий `check_story` и сравнение с независимой моделью в `check_model`. [tests/checks.c](tests/checks.c)
+
+Исходники стандартного Lua 5.5.1 поставляются с проектом по MIT. Утилита сборки на C встраивает текст Lua-правил в исполняемый файл. [Lua](third_party/lua) · [Лицензия MIT](third_party/lua/LICENSE) · [Утилита сборки](tools/build.c)
 
 ## Тесты
 

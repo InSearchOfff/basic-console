@@ -3,6 +3,7 @@ local EMPTY, WALL, BEACON, EXIT = 0, 1, 2, 3
 local PLAYING, WON, LOST = 0, 1, 2
 local READY, MOVED, BLOCKED, LOCKED, FOUND, WIN, LOSE, UNKNOWN = 0, 1, 2, 3, 4, 5, 6, 7
 local WIDTH, HEIGHT = 5, 5
+local START_ENERGY, REQUIRED_BEACONS = 12, 2
 
 local directions = {
     w = {0, -1}, a = {-1, 0}, s = {0, 1}, d = {1, 0},
@@ -10,7 +11,7 @@ local directions = {
 
 local function initial()
     return {
-        x = 0, y = 2, energy = 12, signals = 0,
+        x = 0, y = 2, energy = START_ENERGY, signals = 0,
         status = PLAYING, message = READY,
         board = {
             EMPTY, EMPTY, WALL,  EMPTY, BEACON,
@@ -36,17 +37,19 @@ local function move(state, key)
         return
     end
 
+    -- Coordinates start at zero. Lua table indices start at one.
     local index = y * WIDTH + x + 1
     local tile = state.board[index]
     if tile == WALL then
         state.message = BLOCKED
         return
     end
-    if tile == EXIT and state.signals < 2 then
+    if tile == EXIT and state.signals < REQUIRED_BEACONS then
         state.message = LOCKED
         return
     end
 
+    -- A valid move costs one unit of energy.
     state.x, state.y = x, y
     state.energy = state.energy - 1
     state.message = MOVED
@@ -55,6 +58,7 @@ local function move(state, key)
         state.signals = state.signals + 1
         state.message = FOUND
     end
+    -- Reaching the station on the last unit of energy still wins.
     if tile == EXIT then
         state.status, state.message = WON, WIN
     elseif state.energy == 0 then
