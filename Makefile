@@ -80,7 +80,7 @@ $(WEB)/polar.wasm: $(CORE_SRC) $(LUA_SRC) app/web.c $(CORE_DEPS) | $(WEB)
 $(WEB)/polar-wasm.js: $(WEB)/polar.wasm $(BUILD_TOOL) | $(WEB)
 	$(BUILD_COMMAND) embed-wasm "$<" "$@"
 
-$(WEB)/%: web/% $(BUILD_TOOL) | $(WEB)
+$(WEB)/%: app/browser/% $(BUILD_TOOL) | $(WEB)
 	$(BUILD_COMMAND) copy "$<" "$@"
 
 $(WINDOWS_X86)/%.exe: WINDOWS_TARGET = x86-windows-gnu
