@@ -6,15 +6,17 @@
 
 ## Сборка и запуск на Windows x64
 
-После клонирования откройте PowerShell или CMD в папке проекта и выполните одну команду.
+Для сборки нужны 64-битный GCC и GNU Make. Если их ещё нет, скачайте и распакуйте архив `w64devkit-x64-2.12.1.7z.exe`. Запустите `w64devkit.exe` из распакованной папки и перейдите в каталог клона. Если `gcc` и `make` уже есть в `PATH`, подойдёт обычный PowerShell или CMD. [w64devkit 2.12.1](https://github.com/skeeto/w64devkit/releases/tag/v2.12.1)
 
-```powershell
-.\build-windows.cmd
+Из папки `basic-console` выполните команду сборки.
+
+```sh
+make
 ```
 
-При первом запуске нужен интернет для загрузки архива размером около 70 МБ. Скрипт скачивает портативный [w64devkit 2.12.1](https://github.com/skeeto/w64devkit/releases/tag/v2.12.1) с GCC и GNU Make, проверяет SHA-256 и сохраняет инструменты в `.local`. Затем `make all test` собирает `build/native/polar-signal.exe` и прогоняет три теста. Игра открывается в терминале после успешной сборки и тестов.
+Результат сборки — `build/native/polar-signal.exe`. Чтобы собрать тесты, прогнать их и открыть игру одной командой, выполните `make test run`.
 
-Если GCC и GNU Make уже доступны, можно выполнить `make all test` и запустить `build/native/polar-signal.exe`. Для запуска готовой версии можно скачать [polar-signal-windows-x64.exe](https://github.com/InSearchOfff/basic-console/releases/download/windows-x64-v1/polar-signal-windows-x64.exe).
+Вся сборка описана в `Makefile`. Исходники Lua уже входят в проект.
 
 ## Управление
 
