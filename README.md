@@ -43,7 +43,7 @@
    make web WASI_SDK_PATH="$PWD/.local/wasi-sdk-35"
    ```
 
-3. Откройте готовую страницу.
+3. Откройте готовую страницу. Веб-версия целиком находится в этом файле и запускается с диска.
 
    ```sh
    open build/ports/web/index.html
@@ -51,12 +51,12 @@
 
 ## Какие файлы участвуют в веб-сборке
 
-1. `Makefile` компилирует `tools/build.c` в служебную программу. Она сохраняет текст `game/relay.lua` в сгенерированный заголовок `build/generated/relay_script.h`. [Правило сборки](Makefile#L56)
-2. Clang с параметром `--target=wasm32-wasip1` компилирует `app/web.c`, `game/relay.c`, `game/render.c` и исходники из `third_party/lua` в `build/ports/web/polar.wasm`. [Команда компиляции](Makefile#L74)
-3. Утилита сборки помещает байты `polar.wasm` в `polar-wasm.js`. Make копирует `index.html` и `app.js` из `app/browser` в `build/ports/web`. [Правила упаковки и копирования](Makefile#L80)
+1. `Makefile` компилирует `tools/build.c` в служебную программу. Она сохраняет текст `game/relay.lua` в сгенерированный заголовок `build/generated/relay_script.h`. [Правило сборки](Makefile#L57)
+2. Clang с параметром `--target=wasm32-wasip1` компилирует `app/web.c`, `game/relay.c`, `game/render.c` и исходники из `third_party/lua` в `build/generated/polar.wasm`. [Команда компиляции](Makefile#L75)
+3. Утилита берёт разметку и загрузчик из `tools/web_page.h`, встраивает между ними байты `polar.wasm` и записывает готовый `build/ports/web/index.html`. [Шаблон страницы](tools/web_page.h) · [Правило упаковки](Makefile#L81)
 
 ## Как один ход проходит через файлы
 
-1. В терминале `app/terminal.c` читает букву и вызывает `relay_step()`. В браузере `app/browser/app.js` передаёт нажатие в `web_key()` из `app/web.c`, и та тоже вызывает `relay_step()`. [Терминал](app/terminal.c#L31) · [JavaScript](app/browser/app.js#L35) · [WebAssembly](app/web.c#L11)
+1. В терминале `app/terminal.c` читает букву и вызывает `relay_step()`. В браузере встроенный JavaScript передаёт нажатие в `web_key()` из `app/web.c`, и та тоже вызывает `relay_step()`. [Терминал](app/terminal.c#L31) · [JavaScript в шаблоне](tools/web_page.h#L77) · [WebAssembly](app/web.c#L11)
 2. `relay_step()` в `game/relay.c` передаёт состояние и клавишу в функцию `move()` из `game/relay.lua`. Lua проверяет ход и обновляет позицию, энергию и маяки. [Связь C с Lua](game/relay.c#L101) · [Правила игры](game/relay.lua#L26)
 3. `game/render.c` формирует текст поля из обновлённого состояния. Терминал печатает этот текст, а браузер получает его через `web_render()` и обновляет страницу. [Вывод поля](game/render.c) · [Вывод в браузере](app/web.c#L14)

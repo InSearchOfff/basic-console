@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "web_page.h"
 
 #ifdef _WIN32
 #include <direct.h>
@@ -41,21 +42,8 @@ static bool make_parents(char *path)
     return make_directory(path);
 }
 
-static void copy_file(FILE *source, FILE *output)
+static void write_bytes(FILE *source, FILE *output)
 {
-    unsigned char buffer[8192];
-    size_t size;
-    while ((size = fread(buffer, 1, sizeof buffer, source)) != 0) {
-        if (fwrite(buffer, 1, size, output) != size) break;
-    }
-}
-
-static void write_array(FILE *source, FILE *output, bool javascript)
-{
-    fputs(javascript
-        ? "globalThis.polarWasm = new Uint8Array([\n"
-        : "/* Generated from game/relay.lua. */\nstatic const unsigned char relay_script[] = {\n",
-        output);
     unsigned column = 0;
     for (int byte; (byte = fgetc(source)) != EOF;) {
         if (column == 0) fputs("    ", output);
@@ -64,7 +52,6 @@ static void write_array(FILE *source, FILE *output, bool javascript)
         fputc(column == 0 ? '\n' : ' ', output);
     }
     if (column != 0) fputc('\n', output);
-    fputs(javascript ? "]);\n" : "};\n", output);
 }
 
 int main(int argc, char **argv)
@@ -72,10 +59,9 @@ int main(int argc, char **argv)
     if (argc == 3 && strcmp(argv[1], "mkdir") == 0) {
         return argv[2][0] != '\0' && make_parents(argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-    if (argc != 4 || (strcmp(argv[1], "copy") != 0 &&
-                     strcmp(argv[1], "embed-lua") != 0 &&
-                     strcmp(argv[1], "embed-wasm") != 0)) {
-        fputs("Usage: build-tool mkdir DIRECTORY | copy|embed-lua|embed-wasm SOURCE OUTPUT\n", stderr);
+    bool web_page = argc == 4 && strcmp(argv[1], "web-page") == 0;
+    if (argc != 4 || (!web_page && strcmp(argv[1], "embed-lua") != 0)) {
+        fputs("Usage: build-tool mkdir DIRECTORY | embed-lua|web-page SOURCE OUTPUT\n", stderr);
         return EXIT_FAILURE;
     }
 
@@ -91,8 +77,18 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    if (strcmp(argv[1], "copy") == 0) copy_file(source, output);
-    else write_array(source, output, strcmp(argv[1], "embed-wasm") == 0);
+    if (web_page) {
+        fputs(web_page_head, output);
+        fputs("const polarWasm = new Uint8Array([\n", output);
+        write_bytes(source, output);
+        fputs("]);\n", output);
+        fputs(web_page_script, output);
+    } else {
+        fputs("/* Generated from game/relay.lua. */\nstatic const unsigned char relay_script[] = {\n",
+              output);
+        write_bytes(source, output);
+        fputs("};\n", output);
+    }
 
     bool ok = !ferror(source) && !ferror(output);
     if (fclose(output) != 0) ok = false;
